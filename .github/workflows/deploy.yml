@@ -1,0 +1,66 @@
+name: Deploy Listening Room
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 22 * * *' # 6:00 AM in Manila, every day
+  workflow_dispatch: # the "Run workflow" button
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      # Start from the list that is online now, so a failed sync never empties the shelf
+      - name: Keep the last good collection
+        env:
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: |
+          mkdir -p _site
+          curl -fsSL --max-time 30 "$SITE/collection.json" -o _site/collection.json || rm -f _site/collection.json
+          if [ -f _site/collection.json ] && ! node -e 'if (!Array.isArray(JSON.parse(require("fs").readFileSync("_site/collection.json", "utf8")).records)) process.exit(1)' 2>/dev/null; then
+            rm -f _site/collection.json
+          fi
+
+      - name: Sync with Discogs
+        continue-on-error: true
+        env:
+          DISCOGS_USERNAME: ${{ secrets.DISCOGS_USERNAME }}
+          DISCOGS_TOKEN: ${{ secrets.DISCOGS_TOKEN }}
+        run: node scripts/sync-discogs.mjs _site/collection.json
+
+      - name: Add the page
+        run: cp index.html _site/index.html
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
