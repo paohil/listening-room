@@ -1,0 +1,12 @@
+{
+  "name": "Listening Room",
+  "short_name": "Listening Room",
+  "description": "A cozy 3D room for a vinyl collection",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1d1714",
+  "theme_color": "#1d1714",
+  "icons": [{ "src": "./apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }]
+}
