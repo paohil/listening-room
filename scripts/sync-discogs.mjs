@@ -125,6 +125,8 @@ export async function fetchCollection(user, token) {
 // Apple's cover and 30-second previews for records the page doesn't have built in.
 // Doing it here means they also work on iPhone, where Apple's search doesn't answer web pages.
 const plain = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/^the /, '').replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
+const whole = s => plain(String(s || '').replace(/[()[\]]/g, ' ')); // keeps "(Legacy Edition)", so the plain album wins over it
+const MATCHING = 2; // raise when the matching below changes, so earlier picks are looked up again
 export async function appleLookup(record) {
   const artist = record.a === 'Various' ? '' : record.a;
   const term = encodeURIComponent(`${artist} ${record.t.replace(/\(.*?\)/g, '')}`.trim());
@@ -134,7 +136,7 @@ export async function appleLookup(record) {
   for (const song of (await res.json()).results || []) {
     const by = plain(song.artistName), album = plain(song.collectionName);
     if (!title || !album || (who && !(by && (by.includes(who) || who.includes(by))))) continue;
-    const score = album === title ? 2 : album.startsWith(title) ? 1 : 0;
+    const score = whole(song.collectionName) === whole(record.t) ? 3 : album === title ? 2 : album.startsWith(title) ? 1 : 0;
     if (!score) continue;
     if (!albums.has(song.collectionId)) albums.set(song.collectionId, { score, songs: [] });
     albums.get(song.collectionId).songs.push(song);
@@ -163,7 +165,7 @@ async function main() {
 
   // reuse what the last run found, and skip the records built into the page
   let earlier = new Map(), builtIn = new Set();
-  try { earlier = new Map(JSON.parse(await readText(out)).records.map(r => [r.discogs_id, r])); } catch {}
+  try { const last = JSON.parse(await readText(out)); if (last.matching === MATCHING) earlier = new Map(last.records.map(r => [r.discogs_id, r])); } catch {}
   try { builtIn = new Set(Object.values(JSON.parse((await readText('index.html')).match(/id="dids">(.*?)<\/script>/s)[1]))); } catch {}
 
   let lookups = 0, misses = 0, fresh = 0;
@@ -179,7 +181,7 @@ async function main() {
   }
 
   await mkdir(dirname(out), { recursive: true });
-  await writeFile(`${out}.tmp`, JSON.stringify({ v: 1, updated: new Date().toISOString(), source: 'Data provided by Discogs', records }));
+  await writeFile(`${out}.tmp`, JSON.stringify({ v: 1, matching: MATCHING, updated: new Date().toISOString(), source: 'Data provided by Discogs', records }));
   await rename(`${out}.tmp`, out); // never leaves half a file behind
   console.log(`Saved ${records.length} records, ${fresh} of them new to the page`);
 }
